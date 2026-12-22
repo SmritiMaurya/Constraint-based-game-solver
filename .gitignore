@@ -1,0 +1,16 @@
+cat > .gitignore <<'EOF'
+# Virtual environments
+z3env/
+z3env/
+z3env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+EOF
