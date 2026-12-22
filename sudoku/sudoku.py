@@ -1,100 +1,125 @@
-
 from z3 import *
-from pathlib import Path
+import sys
 
-BASE_DIR = Path(__file__).resolve().parent
-TEST_DIR = BASE_DIR / "tests"
+def read_puzzle(filename):
+    puzzle = []
+
+    with open(filename, 'r') as file:
+        for line in file:
+            clean_line = line.replace(" ", "").replace(",", "").strip()
+
+            if clean_line:
+                puzzle.append(clean_line)
+
+    n = len(puzzle)
+
+    if n == 0 or any(len(row) != n for row in puzzle):
+        raise ValueError("Invalid puzzle: expected a square grid.")
+
+    return puzzle, n
 
 
-def create_grid():
-    return [[[Bool(f'{i}_{j}_{k}') for k in range(9)]
-             for j in range(9)] for i in range(9)]
-
-
-def print_sudoku(m, grid):
+def print_sudoku(model, grid, n):
     print("Solved Sudoku Board:")
-    for i in range(9):
+
+    for i in range(n):
         row_output = []
-        for j in range(9):
-            for k in range(9):
-                if is_true(m.evaluate(grid[i][j][k])):
+
+        for j in range(n):
+            for k in range(n):
+                if is_true(model.evaluate(grid[i][j][k])):
                     row_output.append(str(k + 1))
+
         print(" ".join(row_output))
 
 
-def load_clues_from_file(filename, solver, grid):
-    with open(filename, 'r') as file:
-        lines = file.readlines()
+def solve_sudoku(filename):
+    puzzle, n = read_puzzle(filename)
 
-    row_idx = 0
-    for line in lines:
-        clean_line = line.replace(" ", "").replace(",", "").strip()
+    if n == 9:
+        box_rows = 3
+        box_cols = 3
+    elif n == 6:
+        box_rows = 2
+        box_cols = 3
+    else:
+        raise ValueError("Only 6x6 and 9x9 Sudoku are supported.")
 
-        if not clean_line:
-            continue
+    grid = []
 
-        for col_idx, char in enumerate(clean_line):
-            if char in '123456789':
-                k = int(char) - 1
-                solver.add(grid[row_idx][col_idx][k] == True)
+    # Initialise the Boolean grid.
+    for i in range(n):
+        row = []
 
-        row_idx += 1
-        if row_idx == 9:
-            break
+        for j in range(n):
+            cell = []
 
+            for k in range(n):
+                cell.append(Bool(f'{i}_{j}_{k}'))
 
-def add_sudoku_constraints(s, grid):
+            row.append(cell)
 
-    # Only one digit in each cell
-    for i in range(9):
-        for j in range(9):
-            s.add(Or(grid[i][j][k] for k in range(9)))
-            for k in range(9):
-                for k2 in range(k + 1, 9):
+        grid.append(row)
+
+    s = Solver()
+
+    # Each cell must contain exactly one digit.
+    for i in range(n):
+        for j in range(n):
+            s.add(Or(grid[i][j]))
+
+            for k in range(n):
+                for k2 in range(k + 1, n):
                     s.add(Not(And(grid[i][j][k], grid[i][j][k2])))
 
-    # One row should have only one digit of a kind
-    for i in range(9):
-        for k in range(9):
-            for j in range(9):
-                for j2 in range(j + 1, 9):
+    # No repeated digit in a row.
+    for i in range(n):
+        for k in range(n):
+            for j in range(n):
+                for j2 in range(j + 1, n):
                     s.add(Not(And(grid[i][j][k], grid[i][j2][k])))
 
-    # One column should have only one digit of a kind
-    for j in range(9):
-        for k in range(9):
-            for i in range(9):
-                for i2 in range(i + 1, 9):
+    # No repeated digit in a column.
+    for j in range(n):
+        for k in range(n):
+            for i in range(n):
+                for i2 in range(i + 1, n):
                     s.add(Not(And(grid[i][j][k], grid[i2][j][k])))
 
-    # Every 3x3 block should have one number of a kind
-    for block_row in range(3):
-        for block_col in range(3):
-            for k in range(9):
-                cells = [grid[r][c][k]
-                         for r in range(block_row * 3, block_row * 3 + 3)
-                         for c in range(block_col * 3, block_col * 3 + 3)]
+    # No repeated digit in a subgrid.
+    for block_row in range(0, n, box_rows):
+        for block_col in range(0, n, box_cols):
+            for k in range(n):
+                cells = [
+                    grid[r][c][k]
+                    for r in range(block_row, block_row + box_rows)
+                    for c in range(block_col, block_col + box_cols)
+                ]
+
                 for a in range(len(cells)):
                     for b in range(a + 1, len(cells)):
                         s.add(Not(And(cells[a], cells[b])))
 
+    # Load clues from the puzzle file.
+    for i in range(n):
+        for j in range(n):
+            char = puzzle[i][j]
 
-# Solve all test files
-test_files = sorted(TEST_DIR.glob("*.txt"))
+            if char in '123456789':
+                k = int(char) - 1
+                s.add(grid[i][j][k] == True)
 
-for filename in test_files:
-    print("\n" + "=" * 40)
-    print("Testing:", filename.name)
-    print("=" * 40)
-
-    grid = create_grid()
-    s = Solver()
-
-    add_sudoku_constraints(s, grid)
-    load_clues_from_file(filename, s, grid)
-
+    # Solve the puzzle.
     if s.check() == sat:
-        print("Satisfiable! The valid state is:")
-        print_sudoku(s.model(), grid)
+        print(f"Satisfiable! Solved {n}x{n} Sudoku:")
+        print_sudoku(s.model(), grid, n)
     else:
         print("Unsatisfiable: No solution exists.")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        print("Usage: python sudoku/sudoku.py <test_file>")
+        sys.exit(1)
+
+    solve_sudoku(sys.argv[1])
